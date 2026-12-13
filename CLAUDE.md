@@ -137,8 +137,8 @@ Funciones puras sobre `pd.Series` indexadas por fecha, con docstrings en españo
 | `cagr(precios, periodos_por_anio)` | (P_final / P_inicial)^(1/años) − 1, con años = n_periodos / periodos_por_anio |
 | `volatilidad_anualizada(rend, periodos_por_anio)` | σ(rend) × √periodos_por_anio |
 | `serie_drawdown(precios)` | Pₜ / máx(P₀…Pₜ) − 1 |
-| `max_drawdown(precios)` | mínimo de la serie de drawdown, con fecha del pico y del valle |
-| `tiempo_recuperacion(precios)` | periodos desde el valle del máx. drawdown hasta recuperar el pico (o `None` si no se ha recuperado) |
+| `max_drawdown(precios)` | mínimo de la serie de drawdown, con fecha del pico y del valle. El pico es la última vez que se tocó el máximo antes del valle; si no hubo caída (máx. drawdown = 0), las fechas son `None` |
+| `tiempo_recuperacion(precios)` | periodos desde el valle del máx. drawdown hasta recuperar el pico (o `None` si no se ha recuperado o si no hubo caída; se distinguen con `max_drawdown`: negativo = no se ha recuperado, 0 = no hubo caída) |
 | `beta(rend_activo, rend_benchmark)` | Cov(rₐ, rₘ) / Var(rₘ), alineando fechas |
 | `correlacion(rend_activo, rend_benchmark)` | correlación de Pearson |
 | `sharpe(rend, tasa_libre_anual, periodos_por_anio)` | (media(r − r_f) / σ(r)) × √periodos_por_anio, con r_f por periodo |

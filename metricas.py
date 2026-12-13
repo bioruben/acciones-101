@@ -281,21 +281,31 @@ def max_drawdown(precios: pd.Series) -> dict[str, float | pd.Timestamp | None]:
     Fórmula:
         MDD = mín_t(DD_t)
 
-    El **pico** es la fecha del máximo previo al valle; el **valle** es la fecha
-    del drawdown mínimo; la **recuperación** es la primera fecha posterior al
-    valle en que el precio vuelve a alcanzar el nivel del pico.
+    El **valle** es la fecha del drawdown mínimo; el **pico** es la última
+    fecha, en o antes del valle, en que el precio estuvo en el máximo de ese
+    tramo (si el máximo se tocó varias veces, la caída empieza en la última);
+    la **recuperación** es la primera fecha posterior al valle en que el
+    precio vuelve a alcanzar el nivel del pico.
 
     Interpretación:
         La peor pérdida que habría sufrido alguien que compró en el pico y vendió
         en el valle. Un MDD de −50 % requiere +100 % para recuperarse.
+        Un MDD de 0 significa que el precio nunca bajó de su máximo previo: no
+        hubo caída, así que no hay pico, valle ni recuperación que fechar.
 
     Args:
         precios: Precios indexados por fecha.
 
     Returns:
         Dict con ``max_drawdown`` (decimal ≤ 0), ``fecha_pico``,
-        ``fecha_valle`` y ``fecha_recuperacion`` (``None`` si no se ha
-        recuperado). Si la serie está vacía, todo es ``NaN``/``None``.
+        ``fecha_valle`` y ``fecha_recuperacion``. Un ``None`` en las fechas se
+        lee con el valor de ``max_drawdown``:
+
+        - negativo: hubo caída; ``fecha_recuperacion`` es ``None`` si
+          **todavía no se recupera**.
+        - 0: **no hubo caída** (la serie nunca baja, o tiene un solo precio);
+          las tres fechas son ``None``.
+        - ``NaN``: la serie está vacía; las tres fechas son ``None``.
 
     Example:
         >>> max_drawdown(pd.Series([100.0, 120.0, 60.0, 90.0]))["max_drawdown"]
@@ -306,13 +316,20 @@ def max_drawdown(precios: pd.Series) -> dict[str, float | pd.Timestamp | None]:
         return {"max_drawdown": math.nan, "fecha_pico": None, "fecha_valle": None,
                 "fecha_recuperacion": None}
     dd = serie_drawdown(precios)
+    peor = float(dd.min())
+    if peor == 0:
+        # Nunca bajó de su máximo previo: no hubo caída y no hay fechas que reportar.
+        return {"max_drawdown": 0.0, "fecha_pico": None, "fecha_valle": None,
+                "fecha_recuperacion": None}
     fecha_valle = dd.idxmin()
-    fecha_pico = precios.loc[:fecha_valle].idxmax()
+    tramo = precios.loc[:fecha_valle]
+    # Si el máximo se tocó varias veces antes del valle, la caída empieza en la última.
+    fecha_pico = tramo[tramo == tramo.max()].index[-1]
     nivel_pico = precios.loc[fecha_pico]
     despues = precios.loc[fecha_valle:]
     recuperado = despues[despues >= nivel_pico]
     return {
-        "max_drawdown": float(dd.min()),
+        "max_drawdown": peor,
         "fecha_pico": fecha_pico,
         "fecha_valle": fecha_valle,
         "fecha_recuperacion": recuperado.index[0] if not recuperado.empty else None,
@@ -327,13 +344,18 @@ def tiempo_recuperacion(precios: pd.Series) -> int | None:
 
     Interpretación:
         Cuánto tiempo (en meses o años) pasó desde el peor punto hasta volver
-        al máximo anterior. ``None`` significa que **todavía no se recupera**.
+        al máximo anterior. ``None`` tiene dos significados, que se distinguen
+        con el ``max_drawdown`` de la misma serie: si es negativo, **todavía
+        no se recupera**; si es 0, **no hubo caída** y no hay nada que
+        recuperar.
 
     Args:
         precios: Precios indexados por fecha.
 
     Returns:
-        Número de periodos, o ``None`` si no se ha recuperado.
+        Número de periodos, o ``None`` si todavía no se recupera
+        (``max_drawdown`` < 0) o si no hubo caída (``max_drawdown`` = 0).
+        También ``None`` si la serie está vacía.
 
     Example:
         >>> tiempo_recuperacion(pd.Series([100.0, 120.0, 60.0, 90.0])) is None
@@ -341,7 +363,7 @@ def tiempo_recuperacion(precios: pd.Series) -> int | None:
     """
     precios = _limpiar(precios)
     info = max_drawdown(precios)
-    if info["fecha_recuperacion"] is None:
+    if info["fecha_recuperacion"] is None:  # todavía no se recupera, o no hubo caída
         return None
     posicion = precios.index.get_loc
     return int(posicion(info["fecha_recuperacion"]) - posicion(info["fecha_valle"]))
@@ -692,6 +714,9 @@ def resumen_metricas(
         ``sharpe``, ``beta``, ``correlacion``, ``max_drawdown``,
         ``fecha_pico``, ``fecha_valle``, ``fecha_recuperacion``,
         ``tiempo_recuperacion`` y ``advertencias`` (lista de textos).
+        Un ``None`` en las fechas o en ``tiempo_recuperacion`` se lee con
+        ``max_drawdown``: negativo = todavía no se recupera; 0 = no hubo
+        caída; ``NaN`` = hay un solo precio o ninguno.
 
     Example:
         >>> r = resumen_metricas(cierres_nvda, 12, 0.0403, cierres_sp500)

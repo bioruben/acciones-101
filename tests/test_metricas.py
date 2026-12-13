@@ -302,3 +302,56 @@ def test_tabla_tidy_incluye_backtest() -> None:
     assert (senal.to_numpy() == bt.senal.astype(float).to_numpy()).all()
     # INDICE no tiene tasa libre de riesgo: sin ella no hay backtest.
     assert not tidy.query("ticker == 'INDICE' and metrica == 'senal_sma'").shape[0]
+
+
+# ---------------------------------------------------------------------------
+# Drawdown: pico tocado varias veces y serie sin caída
+# ---------------------------------------------------------------------------
+def test_max_drawdown_pico_repetido_usa_el_ultimo() -> None:
+    """Precios [100, 120, 110, 120, 60]: el máximo (120) se toca dos veces y la caída empieza en la segunda."""
+    precios = mensual([100, 120, 110, 120, 60])
+    info = metricas.max_drawdown(precios)
+    assert info["max_drawdown"] == pytest.approx(-0.5)  # 60 / 120 − 1
+    assert info["fecha_pico"] == precios.index[3]       # el segundo 120, no el primero
+    assert info["fecha_valle"] == precios.index[4]
+    assert info["fecha_recuperacion"] is None
+    assert metricas.tiempo_recuperacion(precios) is None
+
+
+def test_max_drawdown_pico_repetido_con_recuperacion() -> None:
+    """Precios [100, 120, 110, 120, 60, 90, 130]: pico en el segundo 120, valle en 60 y recuperación en 130."""
+    precios = mensual([100, 120, 110, 120, 60, 90, 130])
+    info = metricas.max_drawdown(precios)
+    assert info["max_drawdown"] == pytest.approx(-0.5)
+    assert info["fecha_pico"] == precios.index[3]
+    assert info["fecha_valle"] == precios.index[4]
+    assert info["fecha_recuperacion"] == precios.index[6]  # primer precio ≥ 120 después del valle
+    assert metricas.tiempo_recuperacion(precios) == 2      # posición 6 − posición 4
+
+
+@pytest.mark.parametrize("valores", [[100, 110, 120], [100, 110, 110, 120]], ids=["sube", "sube_con_meseta"])
+def test_max_drawdown_serie_sin_caida(valores: list[float]) -> None:
+    """Una serie que nunca baja de su máximo previo tiene drawdown 0 y ninguna fecha: no hubo caída."""
+    precios = mensual(valores)
+    assert metricas.max_drawdown(precios) == {
+        "max_drawdown": 0.0, "fecha_pico": None, "fecha_valle": None, "fecha_recuperacion": None}
+    assert metricas.tiempo_recuperacion(precios) is None
+
+
+def test_max_drawdown_un_solo_precio() -> None:
+    """Con un solo precio tampoco hay caída: drawdown 0, sin fechas y sin tiempo de recuperación."""
+    precios = mensual([100])
+    assert metricas.max_drawdown(precios) == {
+        "max_drawdown": 0.0, "fecha_pico": None, "fecha_valle": None, "fecha_recuperacion": None}
+    assert metricas.tiempo_recuperacion(precios) is None
+
+
+def test_resumen_metricas_serie_sin_caida() -> None:
+    """``resumen_metricas`` con una serie que solo sube no falla y deja en ``None`` las fechas y la recuperación."""
+    precios = mensual(list(100 * 1.01 ** np.arange(37)))  # 36 rendimientos = 3 años, siempre subiendo
+    resumen = metricas.resumen_metricas(precios, 12, 0.065)
+    assert resumen["max_drawdown"] == 0.0
+    assert resumen["fecha_pico"] is None
+    assert resumen["fecha_valle"] is None
+    assert resumen["fecha_recuperacion"] is None
+    assert resumen["tiempo_recuperacion"] is None
